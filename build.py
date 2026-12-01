@@ -19,7 +19,7 @@ FILES = [
     "manifest.ini",
     "README.md",
     "LICENSE",
-    os.path.join("appModules", "freebuff.py"),
+    os.path.join("globalPlugins", "freebuffSpeaker", "__init__.py"),
     os.path.join("doc", "en", "readme.md"),
 ]
 

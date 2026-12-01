@@ -8,6 +8,12 @@ its speech must go through NVDA's main thread, and the reply
 watcher's logic must behave (arm on Enter, speak only the new text
 once it settles, strip your own message, stop after its time window).
 
+Version 1.0.1 rebuilt the add-on as a global plugin (the 1.0.0 app
+module never loaded in the live test), so these tests also check
+that: the gestures and the Enter handler do nothing when Freebuff
+is not the foreground app, and that Freebuff is recognised by the
+window title as a fallback when the app name does not match.
+
 Run from anywhere with Python 3:
 
     python tests/test_freebuff_speaker.py
@@ -23,7 +29,7 @@ import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-ADDON_FILE = os.path.join(REPO, "appModules", "freebuff.py")
+ADDON_FILE = os.path.join(REPO, "globalPlugins", "freebuffSpeaker", "__init__.py")
 
 PASSED = 0
 FAILED = 0
@@ -48,6 +54,7 @@ def check(name, condition, detail=""):
 spoken = []  # texts passed to ui.message
 queued = []  # (function, args) passed to queueHandler.queueFunction
 registered_gestures = []  # (function name, gesture) from @script
+log_lines = []  # ("info"/"exception", args) passed to the logger
 
 
 def _make_module(name):
@@ -63,20 +70,19 @@ import builtins
 addonHandler = _make_module("addonHandler")
 addonHandler.initTranslation = lambda: setattr(builtins, "_", lambda s: s)
 
-# appModuleHandler
-appModuleHandler = _make_module("appModuleHandler")
+# globalPluginHandler
+globalPluginHandler = _make_module("globalPluginHandler")
 
 
-class _StubAppModuleBase:
+class _StubGlobalPluginBase:
     def __init__(self, *args, **kwargs):
-        self.processID = 1234
-        self.appName = "freebuff"
+        pass
 
     def terminate(self):
         pass
 
 
-appModuleHandler.AppModule = _StubAppModuleBase
+globalPluginHandler.GlobalPlugin = _StubGlobalPluginBase
 
 # config: a dict with a .spec attribute, like NVDA's config.conf.
 config = _make_module("config")
@@ -149,16 +155,16 @@ def _script(description=None, category=None, gesture=None, gestures=None, **kwar
 
 scriptHandler.script = _script
 
-# logHandler
+# logHandler: record the log lines so the tests can check logging.
 logHandler = _make_module("logHandler")
 
 
 class _Logger:
     def exception(self, *args, **kwargs):
-        pass
+        log_lines.append(("exception", args))
 
     def info(self, *args, **kwargs):
-        pass
+        log_lines.append(("info", args))
 
 
 logHandler.getLogger = lambda name: _Logger()
@@ -195,6 +201,23 @@ class _FakeTimer:
 
 freebuff.threading.Timer = _FakeTimer
 
+# The real foreground detection, saved before the tests below
+# replace it with fakes.
+_real_foreground_detection = freebuff._foregroundDetection
+
+
+def _set_foreground(matched, app="freebuff", title="Freebuff"):
+    """Pretend Freebuff is (or is not) the foreground app."""
+    if matched:
+        freebuff._foregroundDetection = lambda: (
+            True,
+            "app name is freebuff",
+            app,
+            title,
+        )
+    else:
+        freebuff._foregroundDetection = lambda: (False, "no match", app, title)
+
 
 # ---------------------------------------------------------------------------
 # 1. It compiles.
@@ -221,7 +244,7 @@ with open(os.path.join(REPO, "manifest.ini"), encoding="utf-8") as handle:
         manifest[key.strip()] = value.strip().strip('"')
 
 check("manifest name is freebuffSpeaker", manifest.get("name") == "freebuffSpeaker")
-check("manifest version is 1.0.0", manifest.get("version") == "1.0.0")
+check("manifest version is 1.0.1", manifest.get("version") == "1.0.1")
 check("manifest author is Joshua Klander", manifest.get("author") == "Joshua Klander")
 check(
     "manifest minimumNVDAVersion is 2023.1",
@@ -271,19 +294,19 @@ check(
 )
 
 # ---------------------------------------------------------------------------
-# 4. Structure: app module, not a global plugin.
+# 4. Structure: global plugin, not an app module.
 # ---------------------------------------------------------------------------
 check(
-    "app module file is appModules/freebuff.py",
+    "global plugin file is globalPlugins/freebuffSpeaker/__init__.py",
     os.path.isfile(ADDON_FILE),
 )
 check(
-    "AppModule class exists and subclasses appModuleHandler.AppModule",
-    issubclass(freebuff.AppModule, appModuleHandler.AppModule),
+    "GlobalPlugin class exists and subclasses globalPluginHandler.GlobalPlugin",
+    issubclass(freebuff.GlobalPlugin, globalPluginHandler.GlobalPlugin),
 )
 check(
-    "event_typedCharacter is defined on the app module",
-    hasattr(freebuff.AppModule, "event_typedCharacter"),
+    "event_typedCharacter is defined on the global plugin",
+    hasattr(freebuff.GlobalPlugin, "event_typedCharacter"),
 )
 check(
     "ReplyWatcher has arm, disarm and _pollOnce",
@@ -293,12 +316,16 @@ check(
     ),
 )
 check(
-    "no globalPlugins folder in the repo",
-    not os.path.isdir(os.path.join(REPO, "globalPlugins")),
+    "no appModules folder in the repo",
+    not os.path.isdir(os.path.join(REPO, "appModules")),
 )
 check(
-    "source does not import globalPluginHandler",
-    "globalPluginHandler" not in source,
+    "source imports globalPluginHandler",
+    "import globalPluginHandler" in source,
+)
+check(
+    "source does not import appModuleHandler",
+    "appModuleHandler" not in source,
 )
 
 # ---------------------------------------------------------------------------
@@ -316,7 +343,7 @@ check(
     "speech is queued with queueHandler.queueFunction",
     "queueHandler.queueFunction(queueHandler.eventQueue, ui.message" in source,
 )
-watcher_source = source[source.index("class ReplyWatcher") : source.index("class AppModule")]
+watcher_source = source[source.index("class ReplyWatcher") : source.index("class GlobalPlugin")]
 check(
     "the watcher never calls ui.message directly",
     "ui.message(" not in watcher_source,
@@ -350,8 +377,8 @@ if os.path.isfile(package_path):
         == [
             "LICENSE",
             "README.md",
-            "appModules/freebuff.py",
             "doc/en/readme.md",
+            "globalPlugins/freebuffSpeaker/__init__.py",
             "manifest.ini",
         ],
         str(names),
@@ -381,11 +408,13 @@ def _fake_document_text():
 
 
 freebuff._getDocumentText = _fake_document_text
-freebuff._isFreebuffForeground = lambda: True
+
+# Freebuff is the foreground app unless a test below says otherwise.
+_set_foreground(True)
 
 
-def _new_app_module():
-    return freebuff.AppModule()
+def _new_plugin():
+    return freebuff.GlobalPlugin()
 
 
 def _settle(watcher):
@@ -393,20 +422,32 @@ def _settle(watcher):
     watcher.lastChangeTime = time.monotonic() - 10
 
 
+def _log_contains(word):
+    return any(word in str(a) for _, args in log_lines for a in args)
+
+
+# The plugin logs when it loads.
+log_lines.clear()
+module = _new_plugin()
+check("the plugin logs when it loads", _log_contains("loaded"), str(log_lines))
+module._watcher.disarm()
+
 # 9a. Enter in the chat input arms the watcher.
 spoken.clear()
+log_lines.clear()
 doc_text["text"] = "You: hello\n"
-module = _new_app_module()
+module = _new_plugin()
 module.event_typedCharacter(_StubObject(_Role.EDITABLETEXT, "hello"), "\r")
 check("Enter in an edit field arms the watcher", module._watcher.armed)
 check(
     "arming captures the document text as the baseline",
     module._watcher.baselineText == "You: hello\n",
 )
+check("arming is logged", _log_contains("armed"), str(log_lines))
 module._watcher.disarm()
 
 # 9b. Enter in a non-edit field, or another character, does not arm.
-module = _new_app_module()
+module = _new_plugin()
 module.event_typedCharacter(_StubObject(_Role.BUTTON), "\r")
 check("Enter outside an edit field does not arm", not module._watcher.armed)
 module.event_typedCharacter(_StubObject(_Role.EDITABLETEXT, "hello"), "a")
@@ -415,7 +456,7 @@ module._watcher.disarm()
 
 # 9c. A new reply, once settled, is spoken — only the new part.
 spoken.clear()
-module = _new_app_module()
+module = _new_plugin()
 doc_text["text"] = "You: hello\n"
 module._watcher.arm("hello")
 doc_text["text"] = "You: hello\nSure, here is the fix.\n"
@@ -432,7 +473,7 @@ module._watcher.disarm()
 
 # 9d. Your own message is stripped, not read back to you.
 spoken.clear()
-module = _new_app_module()
+module = _new_plugin()
 doc_text["text"] = "Chat\n"
 module._watcher.arm("hello there")
 doc_text["text"] = "Chat\nhello there\nOf course.\n"
@@ -448,7 +489,7 @@ module._watcher.disarm()
 
 # 9e. A second chunk of the same reply is spoken too.
 spoken.clear()
-module = _new_app_module()
+module = _new_plugin()
 doc_text["text"] = "You: hello\n"
 module._watcher.arm("hello")
 doc_text["text"] = "You: hello\nFirst part.\n"
@@ -468,7 +509,7 @@ module._watcher.disarm()
 
 # 9f. After the 60-second window the watcher stops on its own.
 spoken.clear()
-module = _new_app_module()
+module = _new_plugin()
 doc_text["text"] = "You: hello\n"
 module._watcher.arm("hello")
 module._watcher.armedAt = time.monotonic() - 61
@@ -483,8 +524,8 @@ module._watcher.disarm()
 
 # 9g. Nothing is spoken when Freebuff is not the foreground app.
 spoken.clear()
-freebuff._isFreebuffForeground = lambda: False
-module = _new_app_module()
+_set_foreground(False)
+module = _new_plugin()
 doc_text["text"] = "You: hello\n"
 module._watcher.arm("hello")
 doc_text["text"] = "You: hello\nA reply while you are elsewhere.\n"
@@ -497,11 +538,11 @@ check(
     str(spoken),
 )
 module._watcher.disarm()
-freebuff._isFreebuffForeground = lambda: True
+_set_foreground(True)
 
 # 9h. The toggle flips the saved setting and announces it.
 spoken.clear()
-module = _new_app_module()
+module = _new_plugin()
 module.script_toggleAutoRead(None)
 check(
     "toggle turns auto-read off and says so",
@@ -520,7 +561,7 @@ module._watcher.disarm()
 
 # 9i. Read-last-reply reads the new text since the baseline.
 spoken.clear()
-module = _new_app_module()
+module = _new_plugin()
 doc_text["text"] = "You: hello\nHere is the answer.\n"
 module._watcher.baselineText = "You: hello\n"
 module.script_readLastReply(None)
@@ -533,7 +574,7 @@ module._watcher.disarm()
 
 # 9j. Read-last-reply with no baseline reads the end of the chat.
 spoken.clear()
-module = _new_app_module()
+module = _new_plugin()
 doc_text["text"] = "Old conversation line.\n"
 module.script_readLastReply(None)
 check(
@@ -542,6 +583,79 @@ check(
     str(spoken),
 )
 module._watcher.disarm()
+
+# 9k. Enter does not arm when Freebuff is not the foreground app.
+# (A global plugin sees typing in every app, so this guard is what
+# keeps it from arming on Enter presses elsewhere.)
+spoken.clear()
+_set_foreground(False, app="notepad", title="Untitled - Notepad")
+module = _new_plugin()
+doc_text["text"] = "You: hello\n"
+module.event_typedCharacter(_StubObject(_Role.EDITABLETEXT, "hello"), "\r")
+check(
+    "Enter does not arm when Freebuff is not foreground",
+    not module._watcher.armed,
+)
+module._watcher.disarm()
+_set_foreground(True)
+
+# 9l. The toggle does nothing when Freebuff is not foreground.
+spoken.clear()
+log_lines.clear()
+_set_foreground(False, app="notepad", title="Untitled - Notepad")
+module = _new_plugin()
+module.script_toggleAutoRead(None)
+check(
+    "toggle does nothing when Freebuff is not foreground",
+    module._autoReadOn is True
+    and config.conf["FreebuffSpeaker"]["autoReadReplies"] is True
+    and spoken == []
+    and _log_contains("not foreground"),
+    str(spoken),
+)
+module._watcher.disarm()
+_set_foreground(True)
+
+# 9m. Read-last-reply does nothing when Freebuff is not foreground.
+spoken.clear()
+_set_foreground(False, app="notepad", title="Untitled - Notepad")
+module = _new_plugin()
+doc_text["text"] = "You: hello\nHere is the answer.\n"
+module.script_readLastReply(None)
+check(
+    "read-last-reply does nothing when Freebuff is not foreground",
+    spoken == [],
+    str(spoken),
+)
+module._watcher.disarm()
+_set_foreground(True)
+
+# 9n. The window-title fallback: the app name is not "freebuff",
+# but the window title contains it, so it still matches. An
+# unrelated app and title do not match.
+class _StubFg:
+    def __init__(self, appName, name):
+        self.appModule = types.SimpleNamespace(appName=appName)
+        self.name = name
+
+
+freebuff._foregroundDetection = _real_foreground_detection
+api.getForegroundObject = lambda: _StubFg("electron", "Freebuff - Chat")
+matched, reason, appName, title = freebuff._foregroundDetection()
+check(
+    "window title containing Freebuff matches",
+    matched and reason == "window title contains Freebuff",
+    str((matched, reason, appName, title)),
+)
+api.getForegroundObject = lambda: _StubFg("notepad", "Untitled - Notepad")
+matched, reason, appName, title = freebuff._foregroundDetection()
+check(
+    "an unrelated app and title do not match",
+    not matched,
+    str((matched, reason, appName, title)),
+)
+api.getForegroundObject = lambda: None
+_set_foreground(True)
 
 # ---------------------------------------------------------------------------
 # Summary

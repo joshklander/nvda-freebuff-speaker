@@ -69,14 +69,31 @@ If a gesture ever clashes with another add-on, change it in NVDA under
 NVDA menu, Preferences, Input Gestures, in the "Freebuff Speaker"
 category.
 
-## Why an app module, not a global plugin
+## Why a global plugin (since 1.0.1)
 
-This add-on is an app module for Freebuff.exe. NVDA only loads it
-while Freebuff is running, and its gestures only work while Freebuff
-is the foreground app. A global plugin would have to watch every web
-page in every program, and could end up speaking chat text from
-other apps. The app module keeps the add-on silent everywhere else,
-and it stays silent when Freebuff is not running.
+Version 1.0.0 was an app module for Freebuff.exe: NVDA only loaded
+it while Freebuff was running. In the live test it installed and
+showed as enabled, but NVDA+Alt+F and NVDA+Alt+P were completely
+silent even with Freebuff focused and the cursor in the chat box —
+the app module never loaded at all, most likely because the
+process-name match failed or because Electron's multi-process
+behaviour defeats it.
+
+Version 1.0.1 is a global plugin instead, the way Quick Notes works:
+it loads with NVDA, so its gestures always work. But it only acts
+when Freebuff is the foreground app, and it stays silent everywhere
+else. The gestures do nothing in other apps, and the reply watcher
+never arms or speaks unless Freebuff is in front.
+
+## Troubleshooting
+
+If the keys are silent, check the NVDA log: NVDA menu, Tools,
+View log, and search for "Freebuff Speaker". The add-on logs when
+it loads, when the watcher arms and disarms, when speech is
+queued, and what the foreground app and window title are when a
+gesture is pressed while Freebuff is not in front. Those lines say
+whether the problem is the add-on not loading, Freebuff not being
+recognised, or the reply not being spotted.
 
 ## Safety
 
@@ -124,13 +141,13 @@ manifest.ini                  Add-on name, version, author, NVDA versions
 README.md                     This file
 LICENSE                       GPL version 2
 build.py                      Builds freebuffSpeaker.nvda-addon
-appModules/freebuff.py        The whole add-on: reply watcher, gestures
+globalPlugins/freebuffSpeaker/__init__.py   The whole add-on: reply watcher, gestures
 doc/en/readme.md              Short help shown in NVDA's Add-on Store
 tests/test_freebuff_speaker.py  Stub tests (run without NVDA)
 freebuffSpeaker.nvda-addon    The installable package
 ```
 
-## Known limits (version 1.0.0)
+## Known limits (version 1.0.1)
 
 - The add-on reads the whole chat document and works out what is
   new by comparing it with what was there when you sent your
@@ -147,14 +164,25 @@ freebuffSpeaker.nvda-addon    The installable package
   to hear the rest.
 - Freebuff shows text ads in sessions. An ad that appears while a
   reply is being watched could be read out as part of the reply.
-- The add-on is loaded once per Freebuff process. Freebuff normally
-  runs as one window, so this does not matter in practice, but if
-  you have two Freebuff windows open, automatic reading follows
-  the window you sent the message from.
+- The add-on is loaded once with NVDA. It only acts when Freebuff
+  is the foreground app, so it cannot speak chat text from other
+  apps. Its gestures do nothing when Freebuff is not in front.
 - A very long session makes the document text long, and the add-on
   reads all of it on every check while a reply is expected. Checks
   run about once every 0.75 seconds and only for up to 60 seconds
   after you send a message.
+
+## Changes in 1.0.1
+
+- Rebuilt as a global plugin, the way Quick Notes works. Version
+  1.0.0 was an app module that never loaded in the live test, so
+  its gestures were silent even with Freebuff focused.
+- Freebuff is now recognised by the foreground app name or, as a
+  fallback, by the window title containing "Freebuff".
+- The add-on now logs to the NVDA log when it loads, when the
+  watcher arms and disarms, when speech is queued, and when a
+  gesture is pressed while Freebuff is not in front, so the next
+  test can be diagnosed from the log.
 
 ## Changes in 1.0.0
 
@@ -164,7 +192,10 @@ freebuffSpeaker.nvda-addon    The installable package
 
 - Needs NVDA 2023.1 or newer. It uses only NVDA's built-in
   features, so there is nothing else to install.
-- Not yet live-tested inside NVDA. The code was verified with stub
-  tests only (see `tests/test_freebuff_speaker.py`). Please try it
-  in Freebuff and report back if a reply is not spoken, is spoken
-  twice, or includes your own message.
+- Version 1.0.0 was live-tested on Dec 1, 2026: it installed and
+  showed as enabled, but its hotkeys were silent even with
+  Freebuff focused, so it was rebuilt as a global plugin. Version
+  1.0.1 has not been live-tested yet. The code was verified with
+  stub tests only (see `tests/test_freebuff_speaker.py`). Please
+  try it in Freebuff and report back if a reply is not spoken, is
+  spoken twice, or includes your own message.

@@ -21,3 +21,12 @@ Automatic reading is on by default. If a reply is not spoken, press
 NVDA+Alt+P to hear it. If you send a message by clicking the send
 button instead of pressing Enter, the add-on will not start listening,
 so use NVDA+Alt+P for that reply.
+
+This is a global plugin, like Quick Notes: it loads with NVDA. Its
+gestures only work while Freebuff is the foreground app, and it stays
+silent in every other app.
+
+If the keys are silent, check the NVDA log (NVDA menu, Tools, View
+log) and search for "Freebuff Speaker": the add-on logs when it
+loads, when it starts watching, and what app is in front when a
+gesture is pressed.
