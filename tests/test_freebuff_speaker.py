@@ -14,6 +14,14 @@ that: the gestures and the Enter handler do nothing when Freebuff
 is not the foreground app, and that Freebuff is recognised by the
 window title as a fallback when the app name does not match.
 
+Version 1.0.2: the 1.0.1 keys were still silent in the live test.
+The foreground match is now a substring match that also accepts
+"codebuff", and the two manual keys no longer stay silent outside
+Freebuff — they say so, naming the app and window NVDA sees.
+These tests check the new match and the spoken answer; the
+Enter handler and the reply watcher still stay quiet outside
+Freebuff, as before.
+
 Run from anywhere with Python 3:
 
     python tests/test_freebuff_speaker.py
@@ -211,7 +219,7 @@ def _set_foreground(matched, app="freebuff", title="Freebuff"):
     if matched:
         freebuff._foregroundDetection = lambda: (
             True,
-            "app name is freebuff",
+            "app name contains freebuff",
             app,
             title,
         )
@@ -244,7 +252,7 @@ with open(os.path.join(REPO, "manifest.ini"), encoding="utf-8") as handle:
         manifest[key.strip()] = value.strip().strip('"')
 
 check("manifest name is freebuffSpeaker", manifest.get("name") == "freebuffSpeaker")
-check("manifest version is 1.0.1", manifest.get("version") == "1.0.1")
+check("manifest version is 1.0.2", manifest.get("version") == "1.0.2")
 check("manifest author is Joshua Klander", manifest.get("author") == "Joshua Klander")
 check(
     "manifest minimumNVDAVersion is 2023.1",
@@ -599,40 +607,53 @@ check(
 module._watcher.disarm()
 _set_foreground(True)
 
-# 9l. The toggle does nothing when Freebuff is not foreground.
+# 9l. The toggle answers when Freebuff is not foreground: it says
+# so, naming the app and window NVDA sees, and does not flip the
+# setting. (1.0.2: a manual key must never stay silent — silence
+# looks exactly like a dead key.)
 spoken.clear()
 log_lines.clear()
 _set_foreground(False, app="notepad", title="Untitled - Notepad")
 module = _new_plugin()
 module.script_toggleAutoRead(None)
 check(
-    "toggle does nothing when Freebuff is not foreground",
+    "toggle outside Freebuff speaks and does not flip the setting",
     module._autoReadOn is True
     and config.conf["FreebuffSpeaker"]["autoReadReplies"] is True
-    and spoken == []
+    and spoken
+    == [
+        "Freebuff Speaker: Freebuff is not the foreground app. "
+        "App: notepad. Window: Untitled - Notepad."
+    ]
     and _log_contains("not foreground"),
     str(spoken),
 )
 module._watcher.disarm()
 _set_foreground(True)
 
-# 9m. Read-last-reply does nothing when Freebuff is not foreground.
+# 9m. Read-last-reply answers when Freebuff is not foreground,
+# instead of staying silent, and reads nothing.
 spoken.clear()
 _set_foreground(False, app="notepad", title="Untitled - Notepad")
 module = _new_plugin()
 doc_text["text"] = "You: hello\nHere is the answer.\n"
 module.script_readLastReply(None)
 check(
-    "read-last-reply does nothing when Freebuff is not foreground",
-    spoken == [],
+    "read-last-reply outside Freebuff speaks and reads nothing",
+    spoken
+    == [
+        "Freebuff Speaker: Freebuff is not the foreground app. "
+        "App: notepad. Window: Untitled - Notepad."
+    ],
     str(spoken),
 )
 module._watcher.disarm()
 _set_foreground(True)
 
-# 9n. The window-title fallback: the app name is not "freebuff",
-# but the window title contains it, so it still matches. An
-# unrelated app and title do not match.
+# 9n. The foreground match is a substring match on the app name or
+# the window title, and also accepts "codebuff" (Freebuff is
+# Codebuff's free tier, so the window can be branded either way).
+# An unrelated app and title do not match.
 class _StubFg:
     def __init__(self, appName, name):
         self.appModule = types.SimpleNamespace(appName=appName)
@@ -644,7 +665,35 @@ api.getForegroundObject = lambda: _StubFg("electron", "Freebuff - Chat")
 matched, reason, appName, title = freebuff._foregroundDetection()
 check(
     "window title containing Freebuff matches",
-    matched and reason == "window title contains Freebuff",
+    matched and reason == "window title contains freebuff",
+    str((matched, reason, appName, title)),
+)
+api.getForegroundObject = lambda: _StubFg("Freebuff Desktop", "Chat")
+matched, reason, appName, title = freebuff._foregroundDetection()
+check(
+    "app name containing freebuff matches (substring, not exact)",
+    matched and reason == "app name contains freebuff",
+    str((matched, reason, appName, title)),
+)
+api.getForegroundObject = lambda: _StubFg("Freebuff", "Chat")
+matched, reason, appName, title = freebuff._foregroundDetection()
+check(
+    "exact app name freebuff still matches",
+    matched and reason == "app name contains freebuff",
+    str((matched, reason, appName, title)),
+)
+api.getForegroundObject = lambda: _StubFg("electron", "Codebuff")
+matched, reason, appName, title = freebuff._foregroundDetection()
+check(
+    "window title containing Codebuff matches",
+    matched and reason == "window title contains codebuff",
+    str((matched, reason, appName, title)),
+)
+api.getForegroundObject = lambda: _StubFg("codebuff", "Chat")
+matched, reason, appName, title = freebuff._foregroundDetection()
+check(
+    "app name codebuff matches",
+    matched and reason == "app name contains codebuff",
     str((matched, reason, appName, title)),
 )
 api.getForegroundObject = lambda: _StubFg("notepad", "Untitled - Notepad")

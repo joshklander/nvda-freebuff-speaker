@@ -23,10 +23,13 @@ button instead of pressing Enter, the add-on will not start listening,
 so use NVDA+Alt+P for that reply.
 
 This is a global plugin, like Quick Notes: it loads with NVDA. Its
-gestures only work while Freebuff is the foreground app, and it stays
-silent in every other app.
+gestures only act while Freebuff is the foreground app. Since
+version 1.0.2 they no longer stay silent anywhere else: outside
+Freebuff they say so out loud, and name the app and window NVDA
+sees, so a missed match can be diagnosed from what is spoken.
 
 If the keys are silent, check the NVDA log (NVDA menu, Tools, View
 log) and search for "Freebuff Speaker": the add-on logs when it
 loads, when it starts watching, and what app is in front when a
-gesture is pressed.
+gesture is pressed. Since 1.0.2 you usually do not need the log:
+press NVDA+Alt+F or NVDA+Alt+P anywhere and the add-on answers.

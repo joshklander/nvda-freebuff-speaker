@@ -32,6 +32,16 @@
 #     plugin instead, the way Quick Notes works: it loads with NVDA
 #     and its gestures always work, but it only acts when Freebuff
 #     is the foreground app, and it stays silent everywhere else.
+#   * Version 1.0.2: the 1.0.1 keys were still silent in the live
+#     test. The gestures are registered exactly like Quick Notes',
+#     so the likely cause is the foreground check in front of both
+#     keys: it only matched the exact app name "freebuff", and when
+#     it missed, the keys did nothing at all, silently. The manual
+#     keys now always answer — outside Freebuff they say so, and
+#     name the app and window NVDA sees, so the match can be fixed
+#     exactly. The match itself is now a substring match, and also
+#     accepts "codebuff", since Freebuff is Codebuff's free tier
+#     and the window can be branded either way.
 #   * It never opens a dialog. There is no settings screen at all,
 #     so the Quick Notes v1.1.0 crash (a dialog opened in the middle
 #     of a keypress) cannot happen here.
@@ -90,13 +100,22 @@ def _speak(text):
 		log.exception("Freebuff Speaker: could not queue speech")
 
 
+# Words that identify Freebuff, in the app name or the window title.
+# Freebuff is the free tier of Codebuff, so the window can be
+# branded either way; match either word.
+FREEBUFF_WORDS = ("freebuff", "codebuff")
+
+
 def _foregroundDetection():
 	"""How the foreground app matches Freebuff, or why it does not.
 
-	Returns (matched, reason, appName, title). The main match is
-	the foreground app name "freebuff". The fallback is the
-	foreground window title containing "Freebuff", in case the
-	process name is not what the app module expected in 1.0.0.
+	Returns (matched, reason, appName, title). The match is a
+	substring one: the foreground app name or window title only
+	needs to contain "freebuff" or "codebuff". The exact app name
+	and window title were never verified against the real app —
+	the 1.0.1 tests guessed the process might present as
+	"electron" and the title as "Freebuff - Chat" — so an exact
+	match is too strict to trust.
 	"""
 	try:
 		fg = api.getForegroundObject()
@@ -114,13 +133,33 @@ def _foregroundDetection():
 			title = fg.name or ""
 		except Exception:
 			title = ""
-		if appName.lower() == "freebuff":
-			return True, "app name is freebuff", appName, title
-		if "freebuff" in title.lower():
-			return True, "window title contains Freebuff", appName, title
+		appNameLower = appName.lower()
+		titleLower = title.lower()
+		for word in FREEBUFF_WORDS:
+			if word in appNameLower:
+				return True, "app name contains %s" % word, appName, title
+		for word in FREEBUFF_WORDS:
+			if word in titleLower:
+				return True, "window title contains %s" % word, appName, title
 		return False, "no match", appName, title
 	except Exception:
 		return False, "error checking foreground", "", ""
+
+
+def _speakNotInFreebuff(appName, title):
+	"""Tell the user a manual key was pressed outside Freebuff.
+
+	A key the user pressed on purpose must always answer: silence
+	looks exactly like a dead key, which is how 1.0.1 failed. The
+	app and window NVDA sees are spoken too, so the user can report
+	them back and the foreground match can be fixed exactly.
+	"""
+	parts = [_("Freebuff Speaker: Freebuff is not the foreground app.")]
+	if appName:
+		parts.append(_("App: %s.") % appName)
+	if title:
+		parts.append(_("Window: %s.") % title)
+	ui.message(" ".join(parts))
 
 
 def _isFreebuffForeground():
@@ -408,6 +447,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				title,
 				reason,
 			)
+			_speakNotInFreebuff(appName, title)
 			return
 		self._autoReadOn = not self._autoReadOn
 		config.conf["FreebuffSpeaker"]["autoReadReplies"] = self._autoReadOn
@@ -432,6 +472,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				title,
 				reason,
 			)
+			_speakNotInFreebuff(appName, title)
 			return
 		text = _getDocumentText()
 		if not text:

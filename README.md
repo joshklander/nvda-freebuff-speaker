@@ -42,6 +42,14 @@ Automatic reading is on by default, so it works right after you
 install the add-on. The setting is saved, so it stays how you left
 it when NVDA restarts.
 
+Since version 1.0.2 the keys always answer. Outside Freebuff they
+say "Freebuff is not the foreground app" and name the app and
+window NVDA sees, instead of staying silent — silence looks exactly
+like a dead key, which is how version 1.0.1 failed. If you hear
+that message while Freebuff is in front, tell Muse the app and
+window names it spoke: that is what the foreground match needs to
+recognise.
+
 These gestures were checked against the NVDA 2026.3.1 Commands Quick
 Reference (the current official list at
 download.nvaccess.org/documentation/en/keyCommands.html). Neither one
@@ -81,9 +89,22 @@ behaviour defeats it.
 
 Version 1.0.1 is a global plugin instead, the way Quick Notes works:
 it loads with NVDA, so its gestures always work. But it only acts
-when Freebuff is the foreground app, and it stays silent everywhere
-else. The gestures do nothing in other apps, and the reply watcher
-never arms or speaks unless Freebuff is in front.
+when Freebuff is the foreground app. The gestures do nothing in
+other apps, and the reply watcher never arms or speaks unless
+Freebuff is in front.
+
+Version 1.0.2: the 1.0.1 keys were still silent in the live test.
+The gestures are registered exactly like Quick Notes', so the
+likely cause is the foreground check in front of both keys: it
+only matched the exact app name "freebuff", and when it missed,
+the keys did nothing at all, silently. The match is now a
+substring match on the app name or the window title, and it also
+accepts "codebuff", since Freebuff is Codebuff's free tier and
+the window can be branded either way. And the manual keys now
+always answer: outside Freebuff they say so and name the app and
+window NVDA sees, so a missed match can be diagnosed from what
+is spoken instead of from silence. The Enter handler and the
+reply watcher still stay quiet outside Freebuff.
 
 ## Troubleshooting
 
@@ -94,6 +115,12 @@ queued, and what the foreground app and window title are when a
 gesture is pressed while Freebuff is not in front. Those lines say
 whether the problem is the add-on not loading, Freebuff not being
 recognised, or the reply not being spotted.
+
+Since version 1.0.2 you usually do not need the log for the keys:
+press NVDA+Alt+F or NVDA+Alt+P anywhere and the add-on answers.
+If it says Freebuff is not in front, it also speaks the app and
+window NVDA sees — that is the fastest way to find out why
+Freebuff is not recognised.
 
 ## Safety
 
@@ -147,7 +174,7 @@ tests/test_freebuff_speaker.py  Stub tests (run without NVDA)
 freebuffSpeaker.nvda-addon    The installable package
 ```
 
-## Known limits (version 1.0.1)
+## Known limits (version 1.0.2)
 
 - The add-on reads the whole chat document and works out what is
   new by comparing it with what was there when you sent your
@@ -166,11 +193,24 @@ freebuffSpeaker.nvda-addon    The installable package
   reply is being watched could be read out as part of the reply.
 - The add-on is loaded once with NVDA. It only acts when Freebuff
   is the foreground app, so it cannot speak chat text from other
-  apps. Its gestures do nothing when Freebuff is not in front.
+  apps. Its gestures do not act when Freebuff is not in front, but
+  since 1.0.2 they say so out loud instead of staying silent.
 - A very long session makes the document text long, and the add-on
   reads all of it on every check while a reply is expected. Checks
   run about once every 0.75 seconds and only for up to 60 seconds
   after you send a message.
+
+## Changes in 1.0.2
+
+- The 1.0.1 keys were still silent in the live test. The
+  foreground check in front of both keys only matched the exact
+  app name "freebuff"; it is now a substring match on the app
+  name or the window title, and it also accepts "codebuff".
+- The two manual keys (NVDA+Alt+F and NVDA+Alt+P) no longer stay
+  silent outside Freebuff: they say Freebuff is not in front and
+  name the app and window NVDA sees, so a missed match can be
+  diagnosed from what is spoken. The Enter handler and the reply
+  watcher still stay quiet outside Freebuff.
 
 ## Changes in 1.0.1
 
@@ -195,7 +235,10 @@ freebuffSpeaker.nvda-addon    The installable package
 - Version 1.0.0 was live-tested on Dec 1, 2026: it installed and
   showed as enabled, but its hotkeys were silent even with
   Freebuff focused, so it was rebuilt as a global plugin. Version
-  1.0.1 has not been live-tested yet. The code was verified with
+  1.0.1 was live-tested the same evening and its keys were still
+  silent, so 1.0.2 broadens the foreground match and makes the
+  manual keys answer out loud instead of staying silent. Version
+  1.0.2 has not been live-tested yet. The code was verified with
   stub tests only (see `tests/test_freebuff_speaker.py`). Please
   try it in Freebuff and report back if a reply is not spoken, is
   spoken twice, or includes your own message.
